@@ -1,0 +1,40 @@
+{
+  "name": "reactnativechatbot",
+  "version": "1.0.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:linux": "electron-builder -l",
+    "build:win": "electron-builder -w"
+  },
+  "build": {
+    "asarUnpack": [
+      "node_modules/node-llama-cpp/**"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models"
+      }
+    ],
+    "appId": "com.example.localchat",
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.0.0",
+    "electron-rebuild": "^3.2.9"
+  },
+  "dependencies": {
+    "node-llama-cpp": "^3.13.0"
+  }
+}
