@@ -1,6 +1,6 @@
 {
   "name": "reactnativechatbot",
-  "version": "1.0.0", 
+  "version": "1.0.0",
   "description": "Privacy-focused AI chatbot running completely offline with local models",
   "author": "Your Name <your.email@example.com>",
   "main": "main.js",
@@ -40,6 +40,7 @@
     "electron-builder": "^24.0.0"
   },
   "dependencies": {
+    "@node-llama-cpp/win-x64": "^3.13.0",
     "node-llama-cpp": "^3.13.0"
   }
 }

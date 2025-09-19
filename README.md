@@ -169,17 +169,46 @@ ai-chatbot/
 
 ### Building for Distribution
 
+#### Prerequisites for Cross-Platform Builds
+When building for Windows from a Linux system, you need to install Windows binaries:
+
+```bash
+# Install Windows binaries (required for cross-platform builds)
+npm install @node-llama-cpp/win-x64 --force
+
+# Install additional Windows binaries if needed
+npm install @node-llama-cpp/win-arm64 --force  # For ARM64 Windows
+```
+
 #### Linux AppImage
 ```bash
+# Clean previous builds
+rm -rf dist
+
+# Build Linux AppImage
 npm run build:linux
 ```
 
-#### Windows Installer
+#### Windows Portable
 ```bash
+# Clean previous builds  
+rm -rf dist
+
+# Ensure Windows binaries are installed
+npm install @node-llama-cpp/win-x64 --force
+
+# Build Windows portable executable
 npm run build:win
 ```
 
-The built applications will be in the `dist/` directory.
+The built applications will be in the `dist/` directory:
+- Linux: `dist/reactnativechatbot-1.0.0.AppImage` 
+- Windows: `dist/win-unpacked/reactnativechatbot.exe` and `dist/reactnativechatbot 1.0.0.exe`
+
+#### Build Notes
+- **Linux builds**: Include custom `AppRun` script to fix sandbox issues
+- **Windows builds**: Use portable target to avoid installer size limits (8GB+ with models)
+- **Cross-platform**: The `--force` flag is required when installing platform-specific binaries from a different OS
 
 ### Performance Tuning
 
@@ -230,6 +259,39 @@ npm run electron-rebuild
 ```bash
 npx electron . --no-sandbox
 ```
+
+### Windows "nobinaryfounderror" Issues
+**Problem**: Windows executable fails with "nobinaryfounderror" when running
+**Root Cause**: Windows build contains only Linux binaries instead of Windows binaries for node-llama-cpp
+**Solution**:
+```bash
+# Install Windows binaries before building
+npm install @node-llama-cpp/win-x64 --force
+
+# Clean and rebuild
+rm -rf dist
+npm run build:win
+```
+
+### Cross-Platform Build Issues
+**Problem**: Building for Windows from Linux fails or produces non-functional executables
+**Solutions**:
+1. **Install target platform binaries**:
+   ```bash
+   # For Windows builds from Linux
+   npm install @node-llama-cpp/win-x64 --force
+   npm install @node-llama-cpp/win-arm64 --force  # If targeting ARM64
+   ```
+2. **Verify binary installation**:
+   ```bash
+   ls node_modules/@node-llama-cpp/
+   # Should show both linux-* and win-* directories
+   ```
+3. **Clean builds between platforms**:
+   ```bash
+   rm -rf dist
+   npm run build:win  # or build:linux
+   ```
 
 ## 🤝 Contributing
 
