@@ -1,0 +1,7 @@
+#!/bin/bash
+SELF=$(readlink -f "$0")
+HERE=${SELF%/*}
+export APPDIR=${HERE}
+export PATH="${HERE}:${PATH}"
+export ELECTRON_DISABLE_SANDBOX=1
+exec "${HERE}/reactnativechatbot" --no-sandbox "$@"

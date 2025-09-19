@@ -24,7 +24,11 @@ const fs = require('fs');
  * Electron Security Configuration
  * Disable sandboxing for development to prevent common Linux issues
  * These flags help with compatibility on various Linux distributions
+ * 
+ * IMPORTANT: Set environment variable before app initialization for AppImage compatibility
  */
+process.env.ELECTRON_DISABLE_SANDBOX = '1';
+
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-setuid-sandbox');
 app.commandLine.appendSwitch('disable-dev-shm-usage');

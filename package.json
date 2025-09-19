@@ -1,11 +1,14 @@
 {
   "name": "reactnativechatbot",
-  "version": "1.0.0",
+  "version": "1.0.0", 
+  "description": "Privacy-focused AI chatbot running completely offline with local models",
+  "author": "Your Name <your.email@example.com>",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "build:linux": "electron-builder -l",
-    "build:win": "electron-builder -w"
+    "build:win": "electron-builder -w",
+    "postinstall": "electron-builder install-app-deps"
   },
   "build": {
     "asarUnpack": [
@@ -19,20 +22,22 @@
     ],
     "appId": "com.example.localchat",
     "linux": {
-      "target": [
-        "AppImage"
-      ]
+      "target": "AppImage",
+      "category": "Utility"
     },
+    "extraFiles": [
+      {
+        "from": "build/AppRun",
+        "to": "AppRun"
+      }
+    ],
     "win": {
-      "target": [
-        "nsis"
-      ]
+      "target": "portable"
     }
   },
   "devDependencies": {
     "electron": "^31.0.0",
-    "electron-builder": "^24.0.0",
-    "electron-rebuild": "^3.2.9"
+    "electron-builder": "^24.0.0"
   },
   "dependencies": {
     "node-llama-cpp": "^3.13.0"
