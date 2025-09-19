@@ -1,105 +1,211 @@
-// main.js
+/**
+ * Main Process for AI Chatbot Electron Application
+ * 
+ * This file handles:
+ * - Electron app lifecycle and window management
+ * - Local LLM (Large Language Model) initialization and management using node-llama-cpp
+ * - IPC (Inter-Process Communication) between main and renderer processes
+ * - File system operations for the AI's file management capabilities
+ * - Model switching between different AI models
+ * 
+ * Architecture:
+ * - Uses node-llama-cpp for local AI model inference (no internet required)
+ * - Supports multiple GGUF format models (Phi-3, SmolLM2, etc.)
+ * - Implements secure file operations for AI to manage files
+ * - Maintains chat session state with conversation memory
+ */
+
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 
-// You're on a nosuid mount: disable Chromium's setuid sandbox for dev
+/**
+ * Electron Security Configuration
+ * Disable sandboxing for development to prevent common Linux issues
+ * These flags help with compatibility on various Linux distributions
+ */
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-setuid-sandbox');
 app.commandLine.appendSwitch('disable-dev-shm-usage');
 
+// Global reference to the main application window
 let win;
 
+/**
+ * Create the main application window
+ * Configures security settings and loads the UI
+ */
 function createWindow() {
   win = new BrowserWindow({
     width: 1200,
     height: 800,
-    backgroundColor: '#0b0d10',
+    backgroundColor: '#0b0d10',  // Dark theme background
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      sandbox: false,
-      nodeIntegration: false
+      contextIsolation: true,    // Security: isolate context
+      sandbox: false,            // Needed for file operations
+      nodeIntegration: false     // Security: disable node in renderer
     }
   });
   win.loadFile('index.html');
 }
 
+/**
+ * Get the base path for resources (models, etc.)
+ * Handles both development and packaged app scenarios
+ */
 function resourcesBase() {
   return app.isPackaged ? process.resourcesPath : __dirname;
 }
 
-// >>> Set this to your actual model file in ./models/
+/**
+ * Default AI model configuration
+ * Change this to switch the default model
+ * Supported formats: GGUF files (quantized models for efficiency)
+ */
 const modelFile = 'Phi-3-mini-4k-instruct-q4.gguf';
 
+/**
+ * Get the full path to the current AI model file
+ */
 function modelPathWithinApp() {
   return path.join(resourcesBase(), 'models', modelFile);
 }
 
+/**
+ * Display error messages to the user
+ * Shows errors both in console and UI (alert or system dialog)
+ */
 function surfaceErrorBox(prefix, err) {
   const msg = `${prefix}\n\n${err?.message || err}`;
   console.error(msg);
   if (win && !win.isDestroyed()) {
+    // Show in app if window is available
     win.webContents.executeJavaScript(`alert(${JSON.stringify(msg)})`).catch(() => {});
   } else {
+    // Show system dialog if no window
     dialog.showErrorBox('Startup error', msg);
   }
 }
 
-// ===== LLM state =====
-let llama = null;
-let model = null;
-let context = null;
-let sequence = null;          // reuse one sequence for whole chat
-let session = null;           // reuse one session (keeps memory)
-let LlamaChatSession = null;
+/**
+ * ===== LLM (Large Language Model) State Management =====
+ * 
+ * These variables maintain the state of the AI model and chat session.
+ * The architecture uses node-llama-cpp which runs models locally without internet.
+ * 
+ * State hierarchy:
+ * llama -> model -> context -> sequence -> session
+ * Each level manages different aspects of the AI inference pipeline.
+ */
 
+let llama = null;              // Main llama instance (manages the AI runtime)
+let model = null;              // Loaded AI model (e.g., Phi-3, SmolLM2)
+let context = null;            // Model context (memory and processing state)
+let sequence = null;           // Conversation sequence (maintains chat flow)
+let session = null;            // Chat session (handles conversation memory and system prompts)
+let LlamaChatSession = null;   // Class reference for creating new sessions
+
+/**
+ * Initialize the Local LLM System
+ * 
+ * This function:
+ * 1. Loads the node-llama-cpp library (ESM import)
+ * 2. Finds and loads the specified AI model file
+ * 3. Creates context with optimal settings for the model
+ * 4. Sets up a reusable chat session with memory
+ * 
+ * @param {Object} options - Configuration options
+ * @param {string} options.systemPrompt - Initial system prompt for the AI
+ */
 async function initLLM({ systemPrompt = '' } = {}) {
-  const mod = await import('node-llama-cpp');    // ESM-only
+  // Import node-llama-cpp (ESM-only module)
+  const mod = await import('node-llama-cpp');
   const { getLlama } = mod;
   LlamaChatSession = mod.LlamaChatSession;
 
+  // Verify required APIs are available
   if (!getLlama || !LlamaChatSession) {
     throw new Error('node-llama-cpp APIs missing (getLlama / LlamaChatSession). Check install/build.');
   }
 
+  // Verify model file exists
   const mp = modelPathWithinApp();
   if (!fs.existsSync(mp)) {
     throw new Error(`Model file not found:\n${mp}\nPlace a .gguf under ./models/`);
   }
 
-  // Build/download a binary matching this Electron ABI if needed
+  // Initialize the llama runtime with automatic binary selection
   llama = await getLlama({ build: 'auto' });
 
-  // ---- IMPORTANT: For Phi-3 Mini 4K, keep contextSize at 4096 to avoid overflow warning.
-  // If you switch to a long-context model (e.g., Llama-3.1-8B or Qwen2.5-7B),
-  // you can raise this to 8192 or 16384.
+  // Load the AI model from file
   model = await llama.loadModel({ modelPath: mp });
+  
+  /**
+   * Create model context with optimized settings
+   * 
+   * Context Size Guidelines:
+   * - Phi-3 Mini 4K: Use 4096 (matches training context)
+   * - Llama-3.1-8B or Qwen2.5-7B: Can use 8192 or 16384
+   * - Larger context = more memory usage but longer conversations
+   */
   context = await model.createContext({
-    seed: 0,
-    contextSize: 4096,                      // match training context for Phi-3 Mini 4K
-    threads: Math.max(2, os.cpus().length - 1)
+    seed: 0,                                    // Deterministic generation
+    contextSize: 4096,                          // Context window size
+    threads: Math.max(2, os.cpus().length - 1) // Use most CPU cores, leave 1 for system
   });
 
-  // ✅ CORRECT API: getSequence() (not createSequence)
-  // Allocate ONCE and reuse so the chat retains memory and we don't exhaust the pool.
+  /**
+   * Create a reusable sequence for the conversation
+   * 
+   * IMPORTANT: We allocate once and reuse to:
+   * - Maintain conversation memory across messages
+   * - Avoid exhausting the context sequence pool
+   * - Ensure consistent chat experience
+   */
   sequence = context.getSequence();
+  
+  // Create the chat session that manages conversation state
   session = new LlamaChatSession({
     contextSequence: sequence,
     systemPrompt: systemPrompt || ''
   });
 }
 
-// IPC
+/**
+ * ===== IPC (Inter-Process Communication) Setup =====
+ * 
+ * This section handles communication between the main process (this file) 
+ * and the renderer process (renderer.js). It exposes secure APIs for:
+ * - AI text generation and chat management
+ * - File system operations for the AI's tool capabilities
+ * - Model switching between different AI models
+ * 
+ * Security Note: All file operations go through the main process for security.
+ * The renderer process cannot directly access the file system.
+ */
 function wireIPC() {
-  // Generate: reuses the same session (preserves chat history)
+  /**
+   * LLM Text Generation Handler
+   * 
+   * Processes user messages and generates AI responses using the loaded model.
+   * Maintains conversation history within the same session for context continuity.
+   * 
+   * @param {Object} params - Generation parameters
+   * @param {string} params.system - System prompt (instructions for the AI)
+   * @param {string} params.prompt - User's message/prompt
+   * @param {number} params.temperature - Generation randomness (0.0-2.0)
+   * @param {number} params.maxTokens - Maximum response length
+   */
   ipcMain.handle('llm:generate', async (_evt, { system, prompt, temperature = 0.7, maxTokens = 768 }) => {
     if (!session) return { error: 'Model not ready. See console for init errors.' };
     try {
+      // Update system prompt if provided
       if (typeof system === 'string' && typeof session.setSystemPrompt === 'function') {
         session.setSystemPrompt(system);
       }
+      // Generate AI response using the current session
       const text = await session.prompt(prompt, { temperature, maxTokens });
       return { text };
     } catch (e) {
@@ -107,13 +213,19 @@ function wireIPC() {
     }
   });
 
-  // Reset: start a fresh sequence/session (use on "Clear chat")
+  /**
+   * Chat Session Reset Handler
+   * 
+   * Clears conversation history and starts fresh. Used when the user
+   * clicks "Clear chat" or wants to start a new conversation context.
+   */
   ipcMain.handle('llm:reset', async (_evt, { systemPrompt = '' } = {}) => {
     try {
       if (!context) return { error: 'Context not ready.' };
-      // If your version provides dispose(), free the old one (optional)
-      try { await sequence?.dispose?.(); } catch { /* ignore */ }
-      sequence = context.getSequence();  // allocate a new one
+      // Clean up old sequence if possible
+      try { await sequence?.dispose?.(); } catch { /* ignore disposal errors */ }
+      // Create fresh sequence and session
+      sequence = context.getSequence();
       session = new LlamaChatSession({ contextSequence: sequence, systemPrompt });
       return { ok: true };
     } catch (e) {
@@ -121,7 +233,15 @@ function wireIPC() {
     }
   });
 
-  // File system operations
+  /**
+   * ===== File System Operation Handlers =====
+   * 
+   * These handlers enable the AI to work with files and directories.
+   * All operations are performed securely in the main process to prevent
+   * direct file system access from the renderer process.
+   */
+
+  // Directory selection dialog
   ipcMain.handle('fs:select-directory', async () => {
     try {
       const result = await dialog.showOpenDialog(win, {
@@ -134,6 +254,7 @@ function wireIPC() {
     }
   });
 
+  // Read directory contents (files and subdirectories)
   ipcMain.handle('fs:read-directory', async (_evt, dirPath) => {
     try {
       const items = [];
@@ -158,6 +279,7 @@ function wireIPC() {
     }
   });
 
+  // Read file content as UTF-8 text
   ipcMain.handle('fs:read-file', async (_evt, filePath) => {
     try {
       const content = fs.readFileSync(filePath, 'utf8');
@@ -167,9 +289,10 @@ function wireIPC() {
     }
   });
 
+  // Write content to file (creates directories if needed)
   ipcMain.handle('fs:write-file', async (_evt, filePath, content) => {
     try {
-      // Ensure directory exists
+      // Ensure parent directory exists
       const dir = path.dirname(filePath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
@@ -181,6 +304,7 @@ function wireIPC() {
     }
   });
 
+  // Delete a file
   ipcMain.handle('fs:delete-file', async (_evt, filePath) => {
     try {
       fs.unlinkSync(filePath);
@@ -190,6 +314,7 @@ function wireIPC() {
     }
   });
 
+  // Create a directory (recursive)
   ipcMain.handle('fs:create-directory', async (_evt, dirPath) => {
     try {
       fs.mkdirSync(dirPath, { recursive: true });
@@ -199,6 +324,7 @@ function wireIPC() {
     }
   });
 
+  // Delete a directory and all its contents
   ipcMain.handle('fs:delete-directory', async (_evt, dirPath) => {
     try {
       fs.rmSync(dirPath, { recursive: true, force: true });
@@ -208,6 +334,7 @@ function wireIPC() {
     }
   });
 
+  // Move/rename a file
   ipcMain.handle('fs:move-file', async (_evt, oldPath, newPath) => {
     try {
       // Ensure destination directory exists
@@ -222,16 +349,22 @@ function wireIPC() {
     }
   });
 
-  // Model switching
+  /**
+   * Model Switching Handler
+   * 
+   * Allows switching between different AI models at runtime.
+   * Properly disposes of old model resources and loads the new model.
+   */
   ipcMain.handle('llm:switch-model', async (_evt, modelPath) => {
     try {
       const fullModelPath = path.join(resourcesBase(), modelPath);
       
+      // Verify new model file exists
       if (!fs.existsSync(fullModelPath)) {
         return { error: `Model file not found: ${modelPath}` };
       }
 
-      // Dispose of current resources
+      // Clean up current model resources
       try {
         await sequence?.dispose?.();
         await context?.dispose?.();
@@ -240,7 +373,7 @@ function wireIPC() {
         console.warn('Error disposing resources:', e);
       }
 
-      // Load new model
+      // Load the new model
       console.log('Switching to model:', fullModelPath);
       model = await llama.loadModel({ modelPath: fullModelPath });
       context = await model.createContext({
@@ -249,6 +382,7 @@ function wireIPC() {
         threads: Math.max(2, os.cpus().length - 1)
       });
 
+      // Create new session with fresh state
       sequence = context.getSequence();
       session = new LlamaChatSession({
         contextSequence: sequence,
@@ -264,10 +398,18 @@ function wireIPC() {
   });
 }
 
-app.whenReady().then(async () => {
-  createWindow();
-  wireIPC();
+/**
+ * ===== Application Lifecycle =====
+ * 
+ * Handle Electron app startup, shutdown, and platform-specific behaviors
+ */
 
+// Initialize the application when Electron is ready
+app.whenReady().then(async () => {
+  createWindow();     // Create the main UI window
+  wireIPC();         // Set up communication handlers
+  
+  // Initialize the AI model system
   try {
     console.log('Loading model from:', modelPathWithinApp());
     await initLLM();
@@ -277,5 +419,12 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+// Handle app shutdown (Windows/Linux behavior)
+app.on('window-all-closed', () => { 
+  if (process.platform !== 'darwin') app.quit(); 
+});
+
+// Handle app reactivation (macOS behavior)
+app.on('activate', () => { 
+  if (BrowserWindow.getAllWindows().length === 0) createWindow(); 
+});

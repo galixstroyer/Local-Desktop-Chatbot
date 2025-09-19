@@ -1,34 +1,80 @@
-// renderer.js
+/**
+ * Renderer Process for AI Chatbot Electron Application
+ * 
+ * This file handles the user interface and user interactions for the AI chatbot.
+ * It runs in the renderer process and communicates with the main process via IPC
+ * through the APIs exposed in preload.js.
+ * 
+ * Key Features:
+ * - Chat interface with multiple conversation management
+ * - File system workspace integration
+ * - AI tool execution and visualization
+ * - Model switching and configuration
+ * - Local storage for persistence
+ * 
+ * Architecture:
+ * - Uses vanilla JavaScript for maximum compatibility
+ * - Implements secure communication via contextBridge APIs
+ * - Maintains local state with localStorage persistence
+ * - Provides real-time UI updates and feedback
+ */
 
+/**
+ * Utility function for quick DOM element selection
+ * @param {string} id - Element ID to select
+ * @returns {Element} The DOM element
+ */
 const $ = (id) => document.getElementById(id);
 
-// elements
-const messagesEl = $('messages');
-const inputEl = $('input');
-const sendBtn = $('send');
-const stopBtn = $('stop');
-const statusEl = $('status');
-const sysEl = $('sys');
-const tempEl = $('temp');
-const tempValEl = $('tempVal');
-const maxTokEl = $('maxtok');
-const clearBtn = $('clear');
-const openLogs = $('openLogs');
-const modelSelectEl = $('modelSelect');
-const switchModelBtn = $('switchModel');
-const newChatBtn = $('newChat');
-const chatListEl = $('chatList');
-const selectDirBtn = $('selectDir');
-const workspaceInfoEl = $('workspaceInfo');
-const fileTreeEl = $('fileTree');
+/**
+ * ===== DOM Element References =====
+ * 
+ * Cache references to frequently used DOM elements for performance
+ * and cleaner code. These elements are defined in index.html.
+ */
 
-// --- Chat Management State
-let currentChatId = null;
-let chats = {};
+// Main chat interface elements
+const messagesEl = $('messages');        // Chat message container
+const inputEl = $('input');              // User input textarea
+const sendBtn = $('send');               // Send message button
+const stopBtn = $('stop');               // Stop generation button (future feature)
+const statusEl = $('status');            // Status indicator
 
-// --- Workspace State
-let currentWorkspace = null;
-let selectedFile = null;
+// AI configuration elements
+const sysEl = $('sys');                  // System prompt textarea
+const tempEl = $('temp');                // Temperature slider
+const tempValEl = $('tempVal');          // Temperature display
+const maxTokEl = $('maxtok');            // Max tokens input
+const clearBtn = $('clear');             // Clear chat button
+const openLogs = $('openLogs');          // Open logs link
+
+// Model management elements
+const modelSelectEl = $('modelSelect');   // Model selection dropdown
+const switchModelBtn = $('switchModel'); // Switch model button
+
+// Chat management elements
+const newChatBtn = $('newChat');         // New chat button
+const chatListEl = $('chatList');        // Chat list container
+
+// Workspace/file management elements
+const selectDirBtn = $('selectDir');     // Directory selection button
+const workspaceInfoEl = $('workspaceInfo'); // Workspace info display
+const fileTreeEl = $('fileTree');       // File tree container
+
+/**
+ * ===== Application State =====
+ * 
+ * Global state variables that maintain the application's current state.
+ * These are synchronized with localStorage for persistence across sessions.
+ */
+
+// Chat Management State
+let currentChatId = null;  // ID of the currently active chat
+let chats = {};           // Object containing all chat data
+
+// Workspace State
+let currentWorkspace = null;  // Path to the currently selected workspace directory
+let selectedFile = null;     // Path to the currently selected file in the file tree
 
 // --- UI state + persistence
 (function initUI() {
