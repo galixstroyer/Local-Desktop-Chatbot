@@ -275,14 +275,38 @@ function setBusy(b) {
   statusEl.textContent = b ? 'Thinking…' : 'Idle';
 }
 
-// Tool execution functions
+/**
+ * Helper function to resolve file paths relative to the current workspace
+ * @param {string} filePath - The file path from the AI tool call
+ * @returns {string} The resolved absolute path
+ */
+function resolveWorkspacePath(filePath) {
+  // If no workspace is selected, return the path as-is
+  if (!currentWorkspace) {
+    return filePath;
+  }
+  
+  // If the path is already absolute (starts with / on Unix or C:\ on Windows), use it as-is
+  if (filePath.startsWith('/') || /^[A-Za-z]:/.test(filePath)) {
+    return filePath;
+  }
+  
+  // For relative paths, join with the current workspace
+  return currentWorkspace + '/' + filePath;
+}
+
+/**
+ * Tool execution functions
+ * Handles file operations requested by the AI, ensuring they work within the selected workspace
+ */
 async function executeFileOperation(operation, params) {
   try {
     let result;
     switch (operation.toUpperCase()) {
       case 'READ_FILE':
         if (!params.path) return { error: 'Missing file path' };
-        result = await window.fileSystem.readFile(params.path);
+        const readPath = resolveWorkspacePath(params.path);
+        result = await window.fileSystem.readFile(readPath);
         return result.error ? { error: result.error } : { success: true, content: result.content };
       
       case 'WRITE_FILE':
@@ -295,44 +319,50 @@ async function executeFileOperation(operation, params) {
           content = content.replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\'/g, "'");
         }
         
-        result = await window.fileSystem.writeFile(params.path, content);
+        const writePath = resolveWorkspacePath(params.path);
+        result = await window.fileSystem.writeFile(writePath, content);
         if (result.success) {
           await loadFileTree(); // Refresh file tree
-          return { success: true, message: `File written: ${params.path}` };
+          return { success: true, message: `File written: ${params.path} (${writePath})` };
         }
         return { error: result.error };
       
       case 'DELETE_FILE':
         if (!params.path) return { error: 'Missing file path' };
-        result = await window.fileSystem.deleteFile(params.path);
+        const deletePath = resolveWorkspacePath(params.path);
+        result = await window.fileSystem.deleteFile(deletePath);
         if (result.success) {
           await loadFileTree(); // Refresh file tree
-          return { success: true, message: `File deleted: ${params.path}` };
+          return { success: true, message: `File deleted: ${params.path} (${deletePath})` };
         }
         return { error: result.error };
       
       case 'CREATE_DIR':
         if (!params.path) return { error: 'Missing directory path' };
-        result = await window.fileSystem.createDirectory(params.path);
+        const createDirPath = resolveWorkspacePath(params.path);
+        result = await window.fileSystem.createDirectory(createDirPath);
         if (result.success) {
           await loadFileTree(); // Refresh file tree
-          return { success: true, message: `Directory created: ${params.path}` };
+          return { success: true, message: `Directory created: ${params.path} (${createDirPath})` };
         }
         return { error: result.error };
       
       case 'DELETE_DIR':
         if (!params.path) return { error: 'Missing directory path' };
-        result = await window.fileSystem.deleteDirectory(params.path);
+        const deleteDirPath = resolveWorkspacePath(params.path);
+        result = await window.fileSystem.deleteDirectory(deleteDirPath);
         if (result.success) {
           await loadFileTree(); // Refresh file tree
-          return { success: true, message: `Directory deleted: ${params.path}` };
+          return { success: true, message: `Directory deleted: ${params.path} (${deleteDirPath})` };
         }
         return { error: result.error };
       
       case 'MOVE_FILE':
         if (!params.oldPath) return { error: 'Missing source path' };
         if (!params.newPath) return { error: 'Missing destination path' };
-        result = await window.fileSystem.moveFile(params.oldPath, params.newPath);
+        const resolvedOldPath = resolveWorkspacePath(params.oldPath);
+        const resolvedNewPath = resolveWorkspacePath(params.newPath);
+        result = await window.fileSystem.moveFile(resolvedOldPath, resolvedNewPath);
         if (result.success) {
           await loadFileTree(); // Refresh file tree
           return { success: true, message: `File moved: ${params.oldPath} → ${params.newPath}` };
