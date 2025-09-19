@@ -2,7 +2,16 @@
 
 A powerful, privacy-focused AI chatbot desktop application built with Electron that runs completely offline using local AI models. Features file management capabilities, multiple chat sessions, and a modern dark theme interface.
 
-![AI Chatbot Screenshot](screenshot.png)
+### IMPORTANT
+
+
+## if you build and run this code it will not work withought the models in the models dir
+
+the models i used are: Phi-3-mini-4k-instruct-q4.gguf
+smollm2-360m-instruct-q8_0.gguf
+
+the smol model is better for low low end computers.
+
 
 ## 🌟 Features
 

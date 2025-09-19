@@ -8,5 +8,7 @@ dist
 
 linkedin-posts.md
 
-
 Prebuilt
+
+models/Phi-3-mini-4k-instruct-q4.gguf
+models/smollm2-360m-instruct-q8_0.gguf
